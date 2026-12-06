@@ -1,18 +1,18 @@
 name: Build A5 System
 
-# One UI 7 GSI (A520F) — EROFS system-image modification pipeline.
-# Entpackt die Basis, wendet modify_system.sh an, packt neu, lädt als Release hoch.
+# One UI 7 GSI (A520F) â€” EROFS system-image modification pipeline.
+# Entpackt die Basis, wendet modify_system.sh an, packt neu, lÃ¤dt als Release hoch.
 
 on:
   workflow_dispatch:
     inputs:
-      base_url_prefix:
-        description: "Basis-URL der 8 SourceForge-Teile (ohne .00X)"
+      release_tag:
+        description: "Release-Tag mit den Basis-Teilen (part00 + part01)"
         required: true
-        default: "https://downloads.sourceforge.net/project/oneui7-a5-2017/system_oneui7_a5.img"
+        default: "base-v1"
 
 permissions:
-  contents: write   # für Release-Upload
+  contents: write   # fÃ¼r Release-Upload
 
 jobs:
   build:
@@ -21,7 +21,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Speicher freimachen (GSI ist groß)
+      - name: Speicher freimachen (GSI ist groÃŸ)
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
@@ -33,22 +33,19 @@ jobs:
           mkfs.erofs --version
           fsck.erofs --version
 
-      - name: Basis-Image von SourceForge laden (8 Teile) + zusammenfügen
+      - name: Basis-Image aus GitHub-Release laden (2 Teile) + zusammenfÃ¼gen
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p base
-          PREFIX="${{ github.event.inputs.base_url_prefix }}"
-          for i in 001 002 003 004 005 006 007 008; do
-            echo "== lade .$i =="
-            curl -fL --retry 5 --retry-delay 5 -A "Mozilla/5.0" \
-              -o "base/system_oneui7_a5.img.$i" "$PREFIX.$i"
-          done
-          # In korrekter Reihenfolge zusammenfügen
-          cat base/system_oneui7_a5.img.001 base/system_oneui7_a5.img.002 \
-              base/system_oneui7_a5.img.003 base/system_oneui7_a5.img.004 \
-              base/system_oneui7_a5.img.005 base/system_oneui7_a5.img.006 \
-              base/system_oneui7_a5.img.007 base/system_oneui7_a5.img.008 \
-              > base/system_erofs.img
-          rm -f base/system_oneui7_a5.img.0*
+          TAG="${{ github.event.inputs.release_tag }}"
+          echo "== lade Release-Assets von Tag $TAG =="
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'system_erofs.img.part*' --dir base
+          ls -la base/
+          # In korrekter Reihenfolge zusammenfÃ¼gen (part00 zuerst)
+          cat base/system_erofs.img.part00 base/system_erofs.img.part01 > base/system_erofs.img
+          rm -f base/system_erofs.img.part0*
           ls -la base/
           echo "=== EROFS-Magic-Check (E2 E1 F5 E0 bei Offset 1024) ==="
           xxd -s 1024 -l 4 base/system_erofs.img
@@ -69,7 +66,7 @@ jobs:
           echo "algo=$ALGO" >> "$GITHUB_OUTPUT"
           echo "Verwende Kompression: $ALGO"
 
-      - name: Änderungen anwenden
+      - name: Ã„nderungen anwenden
         run: |
           sudo bash scripts/modify_system.sh "$PWD/system_root" "$PWD/preload" "$PWD/overlays" "$PWD/patches" "$PWD/config"
 
@@ -88,7 +85,7 @@ jobs:
           path: out/system.img
           retention-days: 14
 
-      - name: Ergebnis als Release veröffentlichen
+      - name: Ergebnis als Release verÃ¶ffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
