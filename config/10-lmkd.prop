@@ -1,0 +1,19 @@
+# lmkd-Tuning fuer 3 GB (2,75 GB nutzbar). Quelle: A5_Rebuild_Masterplan.md §1
+# Ist-Zustand am Geraet: ro.lmk.use_minfree_levels=true (ALTER minfree-Modus, nicht PSI).
+#
+# VARIANTE A (empfohlen zum Testen): auf PSI-lmkd umstellen (modern, besser fuer Low-RAM).
+#   ro.lmk.use_minfree_levels=false
+#   ro.lmk.use_psi=true
+#   ro.lmk.swap_free_low_percentage=20
+#   ro.lmk.thrashing_limit=30
+#   ro.lmk.thrashing_limit_decay=10
+#
+# VARIANTE B (konservativ): minfree-Modus behalten, Schwellen leicht anheben.
+#   (minfree wird als sys.lmk.minfree_levels zur Laufzeit gesetzt; hier nur die Flags)
+ro.lmk.kill_heaviest_task=true
+ro.lmk.kill_timeout_ms=100
+ro.lmk.use_minfree_levels=false
+ro.lmk.use_psi=true
+ro.lmk.swap_free_low_percentage=20
+ro.lmk.thrashing_limit=30
+# Hinweis: mit sdhms raus + AOT im Build faellt der groesste Druck (Dexopt/Crash-Sturm) ohnehin weg.
