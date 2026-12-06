@@ -2,7 +2,9 @@
 # modify_system.sh  <system_root> <preload_dir> <overlays_dir> <patches_dir> <config_dir>
 # Wendet alle Rebuild-Aenderungen auf den entpackten EROFS-Baum an.
 # Aufruf als root (xattrs/SELinux muessen erhalten bleiben).
-set -euo pipefail
+# Kein pipefail: 'aapt | sed | head' schliesst die Pipe frueh (SIGPIPE) — das ist
+# KEIN Fehler. set -u/-e bleiben fuer echte strukturelle Fehler.
+set -eu
 
 ROOT="${1:?system_root fehlt}"
 PRELOAD="${2:-}"
@@ -65,8 +67,8 @@ for d in "${APPDIRS[@]}"; do
   # jede unmittelbare App-Unterordner-APK pruefen
   while IFS= read -r apk; do
     [ -f "$apk" ] || continue
-    pk="$(pkg_of "$apk")"
-    [ -z "$pk" ] && continue
+    pk="$(pkg_of "$apk")" || pk=""
+    [ -z "$pk" ] && continue || true
     if is_remove "$pk"; then
       appdir="$(dirname "$apk")"
       echo "  - entferne $pk  ($appdir)"
