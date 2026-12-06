@@ -85,11 +85,16 @@ jobs:
           path: out/system.img
           retention-days: 14
 
-      - name: Ergebnis als Release veröffentlichen
+      - name: Ergebnis als Release veröffentlichen (gesplittet, <2GB/Teil)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           STAMP=$(date +%Y%m%d-%H%M)
-          gh release create "build-$STAMP" out/system.img \
-            --title "A5 One UI 7 Rebuild $STAMP" \
-            --notes "Automatischer EROFS-Rebuild. Siehe A5_Rebuild_Masterplan.md."
+          cd out
+          sha256sum system.img > system.img.sha256
+          # GitHub-Release-Assets max 2 GB/Datei -> in 1800-MB-Stuecke splitten
+          split -b 1800M -d system.img system.img.part
+          ls -la
+          gh release create "build-$STAMP" system.img.part* system.img.sha256 \
+            --title "A5 One UI 7 Rebuild $STAMP (Debloat)" \
+            --notes "Automatischer EROFS-Rebuild (Debloat-Stufe). FLASHEN: Teile zuerst zusammenfuegen -> 'cat system.img.part* > system.img' und gegen system.img.sha256 pruefen. Siehe A5_Rebuild_Masterplan.md."
