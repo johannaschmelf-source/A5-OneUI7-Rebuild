@@ -118,6 +118,19 @@ pro Stufe validiert.** Kernel-seitig (ECT/DVFS), AnyKernel3, Repo
    **unabhängig** von Kühlung; M31: 1352@681 mV stürzte). Du hast bessere Kühlung
    (Thermalpad + aktiver Kühler) → mehr Thermal-Headroom, aber UV-Floor bleibt.
 
+5. **Toolchain / Compiler (GCC/Clang)** — gilt NUR für den Kernel-Build (die GSI
+   wird nur umgepackt, nicht kompiliert → beim System-Image bringt GCC nichts):
+   - **Toolchain:** moderne GCC (13/14) oder **Clang/LLVM** (für Android-Kernel oft
+     die bessere Wahl; viele Custom-Kernel nutzen Clang).
+   - **Optimierungs-Level:** Standard `-O2`. Aggressiver: `-O3` + **LTO**
+     (Link-Time-Optimization), optional **Polly/Graphite** → ein paar % mehr +
+     teils besseres Scheduling.
+   - **Achtung:** `-O3`/LTO können Instabilität/Boot-Probleme verursachen → **pro
+     Flag testen**, konservativ starten (`-O2`, stabile Toolchain) und schrittweise
+     hochtasten, genau wie bei Takt/Spannung.
+   - In der CI mache ich Toolchain + O-Level als einstellbare Schrauben
+     (`workflow_dispatch`-Inputs), damit wir sie validiert durchprobieren können.
+
 **Warum nicht „einfach Max":** Blind alles ans Limit + flashen kann das einzige
 Testgerät sofort bricken oder dauerhaft schädigen — ohne deine Augen am Bildschirm
 (Smoothness/Crash/Hitze) ist keine Validierung möglich. Deshalb pro Stufe gemeinsam.
