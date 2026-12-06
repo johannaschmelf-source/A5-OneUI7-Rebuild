@@ -17,10 +17,7 @@ Alle inhaltlichen Änderungen stehen in `A5_Rebuild_Masterplan.md` + `A5_Debloat
    patches/        (services.jar-Patch, camera feature-xml, injector)
    config/         (prop-Snippets)
    ```
-3. **Basis-Image als Release-Asset hochladen** (GitHub-Release-Assets erlauben max. 2 GB/Datei — darum die Teile):
-   - Release-Tag z. B. `base-v1`.
-   - Assets: `system_erofs.img.part00` (1900 MB) + `system_erofs.img.part01` (1456 MB) aus `Downloads\ROMs\A5_OneUI7_GSI\`.
-   - Der Workflow lädt beide, fügt sie wieder zusammen (`cat part00 part01 > system_erofs.img`).
+3. **Basis-Image: KEIN Upload nötig.** Der Workflow lädt die veröffentlichte ROM automatisch von **SourceForge** (`oneui7-a5-2017`, 8 Teile `system_oneui7_a5.img.001…008`, ~3,5 GB) und fügt sie zusammen. Die Basis-URL steht als Workflow-Input (`base_url_prefix`, Default schon gesetzt) — nur ändern, wenn die ROM woanders liegt.
 4. **Preload-APKs in `preload/` legen** (fehlen am Gerät, siehe Debloat-Liste):
    - `SecGallery.apk` → `com.sec.android.gallery3d` (Samsung Gallery, Version zur Build-Basis passend)
    - `GalaxyStore.apk` → `com.sec.android.app.samsungapps`
