@@ -1,7 +1,7 @@
 name: Build A5 System
 
-# One UI 7 GSI (A520F) â€” EROFS system-image modification pipeline.
-# Entpackt die Basis, wendet modify_system.sh an, packt neu, lÃ¤dt als Release hoch.
+# One UI 7 GSI (A520F) — EROFS system-image modification pipeline.
+# Entpackt die Basis, wendet modify_system.sh an, packt neu, lädt als Release hoch.
 
 on:
   workflow_dispatch:
@@ -12,7 +12,7 @@ on:
         default: "base-v1"
 
 permissions:
-  contents: write   # fÃ¼r Release-Upload
+  contents: write   # für Release-Upload
 
 jobs:
   build:
@@ -21,7 +21,7 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Speicher freimachen (GSI ist groÃŸ)
+      - name: Speicher freimachen (GSI ist groß)
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h
@@ -33,7 +33,7 @@ jobs:
           mkfs.erofs --version
           fsck.erofs --version
 
-      - name: Basis-Image aus GitHub-Release laden (2 Teile) + zusammenfÃ¼gen
+      - name: Basis-Image aus GitHub-Release laden (2 Teile) + zusammenfügen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -43,7 +43,7 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern 'system_erofs.img.part*' --dir base
           ls -la base/
-          # In korrekter Reihenfolge zusammenfÃ¼gen (part00 zuerst)
+          # In korrekter Reihenfolge zusammenfügen (part00 zuerst)
           cat base/system_erofs.img.part00 base/system_erofs.img.part01 > base/system_erofs.img
           rm -f base/system_erofs.img.part0*
           ls -la base/
@@ -66,7 +66,7 @@ jobs:
           echo "algo=$ALGO" >> "$GITHUB_OUTPUT"
           echo "Verwende Kompression: $ALGO"
 
-      - name: Ã„nderungen anwenden
+      - name: Änderungen anwenden
         run: |
           sudo bash scripts/modify_system.sh "$PWD/system_root" "$PWD/preload" "$PWD/overlays" "$PWD/patches" "$PWD/config"
 
@@ -85,7 +85,7 @@ jobs:
           path: out/system.img
           retention-days: 14
 
-      - name: Ergebnis als Release verÃ¶ffentlichen
+      - name: Ergebnis als Release veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
