@@ -1,0 +1,87 @@
+name: Build A5 System
+
+# One UI 7 GSI (A520F) — EROFS system-image modification pipeline.
+# Entpackt die Basis, wendet modify_system.sh an, packt neu, lädt als Release hoch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_release_tag:
+        description: "Release-Tag mit den Basis-Image-Teilen (part00/part01)"
+        required: true
+        default: "base-v1"
+
+permissions:
+  contents: write   # für Release-Upload
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Speicher freimachen (GSI ist groß)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Tools installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y erofs-utils android-sdk-libsparse-utils openjdk-17-jre-headless aapt zipalign
+          mkfs.erofs --version
+          fsck.erofs --version
+
+      - name: Basis-Image-Teile vom Release laden + zusammenfügen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.base_release_tag }}"
+          gh release download "$TAG" -p 'system_erofs.img.part*' -D base
+          cat base/system_erofs.img.part00 base/system_erofs.img.part01 > base/system_erofs.img
+          ls -la base/
+          echo "=== EROFS-Info der Basis ==="
+          dump.erofs base/system_erofs.img | head -40 || true
+
+      - name: System-Image entpacken (mit xattrs/SELinux)
+        run: |
+          mkdir -p system_root
+          sudo fsck.erofs --extract=system_root base/system_erofs.img
+          echo "Entpackt. Top-Level:"; sudo ls system_root/ | head
+
+      - name: Kompressions-Algo der Basis ermitteln
+        id: comp
+        run: |
+          ALGO=$(dump.erofs base/system_erofs.img 2>/dev/null | grep -i -m1 'compression' | grep -o -iE 'lz4hc|lz4|lzma|zstd' | head -1)
+          [ -z "$ALGO" ] && ALGO="lz4hc"
+          echo "algo=$ALGO" >> "$GITHUB_OUTPUT"
+          echo "Verwende Kompression: $ALGO"
+
+      - name: Änderungen anwenden
+        run: |
+          sudo bash scripts/modify_system.sh "$PWD/system_root" "$PWD/preload" "$PWD/overlays" "$PWD/patches" "$PWD/config"
+
+      - name: Neu als EROFS packen
+        run: |
+          mkdir -p out
+          sudo mkfs.erofs -z${{ steps.comp.outputs.algo }} \
+            --mount-point=/ \
+            out/system.img system_root
+          ls -la out/
+
+      - name: Ergebnis hochladen (Artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-img
+          path: out/system.img
+          retention-days: 14
+
+      - name: Ergebnis als Release veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          STAMP=$(date +%Y%m%d-%H%M)
+          gh release create "build-$STAMP" out/system.img \
+            --title "A5 One UI 7 Rebuild $STAMP" \
+            --notes "Automatischer EROFS-Rebuild. Siehe A5_Rebuild_Masterplan.md."
