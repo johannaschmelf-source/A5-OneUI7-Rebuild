@@ -6,10 +6,10 @@ name: Build A5 System
 on:
   workflow_dispatch:
     inputs:
-      base_release_tag:
-        description: "Release-Tag mit den Basis-Image-Teilen (part00/part01)"
+      base_url_prefix:
+        description: "Basis-URL der 8 SourceForge-Teile (ohne .00X)"
         required: true
-        default: "base-v1"
+        default: "https://downloads.sourceforge.net/project/oneui7-a5-2017/system_oneui7_a5.img"
 
 permissions:
   contents: write   # für Release-Upload
@@ -33,14 +33,25 @@ jobs:
           mkfs.erofs --version
           fsck.erofs --version
 
-      - name: Basis-Image-Teile vom Release laden + zusammenfügen
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Basis-Image von SourceForge laden (8 Teile) + zusammenfügen
         run: |
-          TAG="${{ github.event.inputs.base_release_tag }}"
-          gh release download "$TAG" -p 'system_erofs.img.part*' -D base
-          cat base/system_erofs.img.part00 base/system_erofs.img.part01 > base/system_erofs.img
+          mkdir -p base
+          PREFIX="${{ github.event.inputs.base_url_prefix }}"
+          for i in 001 002 003 004 005 006 007 008; do
+            echo "== lade .$i =="
+            curl -fL --retry 5 --retry-delay 5 -A "Mozilla/5.0" \
+              -o "base/system_oneui7_a5.img.$i" "$PREFIX.$i"
+          done
+          # In korrekter Reihenfolge zusammenfügen
+          cat base/system_oneui7_a5.img.001 base/system_oneui7_a5.img.002 \
+              base/system_oneui7_a5.img.003 base/system_oneui7_a5.img.004 \
+              base/system_oneui7_a5.img.005 base/system_oneui7_a5.img.006 \
+              base/system_oneui7_a5.img.007 base/system_oneui7_a5.img.008 \
+              > base/system_erofs.img
+          rm -f base/system_oneui7_a5.img.0*
           ls -la base/
+          echo "=== EROFS-Magic-Check (E2 E1 F5 E0 bei Offset 1024) ==="
+          xxd -s 1024 -l 4 base/system_erofs.img
           echo "=== EROFS-Info der Basis ==="
           dump.erofs base/system_erofs.img | head -40 || true
 
