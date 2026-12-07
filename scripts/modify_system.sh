@@ -58,6 +58,47 @@ REMOVE_PKGS=(
   com.google.android.apps.tachyon
   com.google.android.projection.gearhead
   com.google.android.gms.location.history
+  # --- Tier 2 (aggressiv, 2026-12-07; Galaxy Store BLEIBT) ---
+  # Bixby komplett
+  com.samsung.android.bixby.agent
+  com.samsung.android.bixby.service
+  com.samsung.android.bixbyvision.framework
+  com.samsung.android.visionintelligence
+  com.samsung.android.app.spage
+  com.samsung.systemui.bixby2
+  com.samsung.android.bixby.wakeup
+  # Samsung Pay / Wallet / Pass
+  com.samsung.android.spay
+  com.samsung.android.spayfw
+  com.samsung.android.samsungpass
+  com.samsung.android.samsungpassautofill
+  # Knox / Secure Folder Rest
+  com.samsung.android.knox.containercore
+  com.samsung.android.knox.containeragent
+  com.samsung.android.knox.pushmanager
+  # AR / Emoji / Sticker / Live
+  com.samsung.android.aremoji
+  com.samsung.android.ardrawing
+  com.samsung.android.arzone
+  com.samsung.android.livestickers
+  com.samsung.android.service.livedrawing
+  # Game-Dienste (GOS throttelt Performance -> raus)
+  com.samsung.android.game.gamehome
+  com.samsung.android.game.gametools
+  com.samsung.android.game.gos
+  # Samsung-Ballast (RAM/Autostart)
+  com.sec.android.daemonapp
+  com.samsung.android.scloud
+  com.samsung.android.service.peoplestripe
+  com.samsung.android.app.social
+  com.samsung.android.app.watchmanager
+  com.samsung.android.smartswitchassistant
+  com.samsung.android.app.appsedge
+  # Google-Ballast
+  com.google.android.apps.wellbeing
+  com.google.android.feedback
+  com.google.android.printservice.recommendation
+  com.google.ar.core
 )
 is_remove() { local p; for p in "${REMOVE_PKGS[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
 
