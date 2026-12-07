@@ -68,6 +68,23 @@ jobs:
           echo "algo=$ALGO" >> "$GITHUB_OUTPUT"
           echo "Verwende Kompression: $ALGO"
 
+      - name: GNSS-Patch — services.jar aus Teilen zusammenfügen
+        run: |
+          set -e
+          cd patches
+          if ls services.jar.part* >/dev/null 2>&1; then
+            cat services.jar.part* > services.jar
+            echo "== gepatchte services.jar zusammengefügt =="
+            ls -la services.jar
+            GOT=$(sha256sum services.jar | awk '{print $1}')
+            EXP="8c5465d3681159d99579037d1c0760ba9d9325729eae7bc7e3737c99224eb35b"
+            echo "SHA256 ist : $GOT"
+            echo "SHA256 soll: $EXP"
+            [ "$GOT" = "$EXP" ] && echo ">> OK: services.jar verifiziert (GNSS-RECEIVER_NOT_EXPORTED-Patch)" || { echo ">> FEHLER: SHA passt nicht!"; exit 1; }
+          else
+            echo "keine services.jar-Teile in patches/ gefunden - GNSS-Patch wird NICHT eingespielt"
+          fi
+
       - name: Änderungen anwenden
         run: |
           sudo bash scripts/modify_system.sh "$PWD/system_root" "$PWD/preload" "$PWD/overlays" "$PWD/patches" "$PWD/config"
@@ -130,16 +147,36 @@ jobs:
           path: out/system.img
           retention-days: 14
 
-      - name: Ergebnis als Release veröffentlichen (gesplittet, <2GB/Teil)
+      - name: Flashbare TWRP-ZIP bauen + als Release veröffentlichen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -e
           STAMP=$(date +%Y%m%d-%H%M)
+          NAME="A5-OneUI7-Rebuild-$STAMP"
+          # --- ZIP-Struktur aufbauen: META-INF (Installer) + system.img ---
+          mkdir -p zipout/META-INF/com/google/android
+          cp zip_template/update-binary  zipout/META-INF/com/google/android/update-binary
+          cp zip_template/updater-script zipout/META-INF/com/google/android/updater-script
+          chmod 755 zipout/META-INF/com/google/android/update-binary
+          cp out/system.img zipout/system.img
+          ( cd zipout
+            # system.img STORED (-0, ist schon EROFS-komprimiert), META-INF normal
+            zip -r -0 -X "../out/$NAME.zip" META-INF system.img >/dev/null )
           cd out
-          sha256sum system.img > system.img.sha256
-          # GitHub-Release-Assets max 2 GB/Datei -> in 1800-MB-Stuecke splitten
-          split -b 1800M -d system.img system.img.part
-          ls -la
-          gh release create "build-$STAMP" system.img.part* system.img.sha256 \
-            --title "A5 One UI 7 Rebuild $STAMP (Debloat)" \
-            --notes "Automatischer EROFS-Rebuild (Debloat-Stufe). FLASHEN: Teile zuerst zusammenfuegen -> 'cat system.img.part* > system.img' und gegen system.img.sha256 pruefen. Siehe A5_Rebuild_Masterplan.md."
+          sha256sum "$NAME.zip" | tee "$NAME.zip.sha256"
+          ZSIZE=$(stat -c%s "$NAME.zip")
+          echo "ZIP-Groesse: $ZSIZE Bytes"
+          # GitHub-Release-Asset-Limit = 2 GB/Datei
+          if [ "$ZSIZE" -gt 1900000000 ]; then
+            echo ">> ZIP > 1.9 GB -> fuer Release in Teile splitten"
+            split -b 1800M -d "$NAME.zip" "$NAME.zip.part"
+            ASSETS="$(ls $NAME.zip.part*) $NAME.zip.sha256"
+            NOTE="TWRP-flashbare ROM-ZIP (wegen Groesse gesplittet). PC: 'cat ${NAME}.zip.part* > ${NAME}.zip' und gegen ${NAME}.zip.sha256 pruefen, dann ZIP aufs Handy -> TWRP -> Install. Flasht NUR SYSTEM; Boot/Recovery/Magisk/Daten bleiben."
+          else
+            ASSETS="$NAME.zip $NAME.zip.sha256"
+            NOTE="TWRP-flashbare ROM-ZIP. Aufs Handy kopieren -> TWRP -> Install. Flasht NUR SYSTEM; Boot/Recovery/Magisk/Daten bleiben."
+          fi
+          gh release create "rom-$STAMP" $ASSETS \
+            --title "A5 One UI 7 Rebuild ROM $STAMP (flashbar, Debloat+Perf+GNSS-Fix)" \
+            --notes "$NOTE"
