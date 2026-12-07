@@ -1,0 +1,4 @@
+# A5 2017 One UI 7 Rebuild - Shell-basierter Installer, siehe update-binary.
+# (Diese Datei wird von TWRP ignoriert, wenn update-binary ein Shell-Script ist,
+#  muss aber vorhanden sein.)
+ui_print("A5 2017 One UI 7 Rebuild");
