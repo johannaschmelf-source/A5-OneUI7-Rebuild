@@ -29,9 +29,11 @@ jobs:
       - name: Tools installieren
         run: |
           sudo apt-get update
-          sudo apt-get install -y erofs-utils android-sdk-libsparse-utils openjdk-17-jre-headless aapt zipalign
+          sudo apt-get install -y erofs-utils android-sdk-libsparse-utils openjdk-17-jre-headless aapt zipalign attr
           mkfs.erofs --version
           fsck.erofs --version
+          echo "== mkfs.erofs Hilfe (unterstuetzt --file-contexts?) =="
+          mkfs.erofs --help 2>&1 | grep -iE 'file-contexts|mount-point|xattr' || true
 
       - name: Basis-Image aus GitHub-Release laden (2 Teile) + zusammenfügen
         env:
@@ -70,13 +72,56 @@ jobs:
         run: |
           sudo bash scripts/modify_system.sh "$PWD/system_root" "$PWD/preload" "$PWD/overlays" "$PWD/patches" "$PWD/config"
 
-      - name: Neu als EROFS packen
+      - name: SELinux-Diagnose + file_contexts sammeln
+        run: |
+          echo "===== Top-Level Layout der entpackten Basis ====="
+          sudo ls -la system_root/ | head -50
+          echo "===== system-as-root? ====="
+          if [ -d system_root/system ]; then echo "-> hat system_root/system/ (system-as-root-Layout)"; else echo "-> KEIN system/ (bare /system-Layout)"; fi
+          echo "===== xattr-Check: hat der Extract security.selinux behalten? ====="
+          for f in system_root/bin/sh system_root/system/bin/sh system_root/etc/hosts system_root/system/etc/hosts system_root/build.prop system_root/system/build.prop; do
+            if [ -e "$f" ]; then
+              printf '%s -> ' "$f"
+              sudo getfattr -n security.selinux --only-values "$f" 2>/dev/null && echo "" || echo "(KEIN security.selinux!)"
+            fi
+          done
+          echo "===== file_contexts-Dateien suchen ====="
+          sudo find system_root -path '*selinux*' -name '*file_contexts*' 2>/dev/null | tee fc_list.txt
+          echo "----- (zusaetzlich generische Namen) -----"
+          sudo find system_root -name 'plat_file_contexts' -o -name 'system_ext_file_contexts' -o -name 'product_file_contexts' 2>/dev/null | tee -a fc_list.txt
+          sort -u fc_list.txt -o fc_list.txt
+          echo "===== gefundene file_contexts ====="
+          cat fc_list.txt
+          : > combined_file_contexts
+          while read -r fc; do
+            [ -f "$fc" ] || continue
+            echo "# ==== Quelle: $fc ====" >> combined_file_contexts
+            sudo cat "$fc" >> combined_file_contexts
+            echo "" >> combined_file_contexts
+          done < fc_list.txt
+          echo "===== combined_file_contexts: Zeilen / erste Zeilen ====="
+          wc -l combined_file_contexts
+          grep -vE '^\s*#|^\s*$' combined_file_contexts | head -8 || true
+
+      - name: Neu als EROFS packen (mit SELinux-file_contexts)
         run: |
           mkdir -p out
+          FC_ARG=""
+          if [ -s combined_file_contexts ] && grep -qvE '^\s*#|^\s*$' combined_file_contexts; then
+            FC_ARG="--file-contexts=$PWD/combined_file_contexts"
+            echo ">> mkfs mit $FC_ARG"
+          else
+            echo ">> WARNUNG: kein verwertbares file_contexts -> packe nur mit xattrs (Boot-Risiko bleibt)"
+          fi
           sudo mkfs.erofs -z${{ steps.comp.outputs.algo }} \
             --mount-point=/ \
+            $FC_ARG \
             out/system.img system_root
           ls -la out/
+          echo "===== Kontrolle: Labels im fertigen Image (dump.erofs Beispiel) ====="
+          dump.erofs --path=/system/bin/sh out/system.img 2>/dev/null | grep -iE 'selinux|xattr' || \
+            dump.erofs --path=/bin/sh out/system.img 2>/dev/null | grep -iE 'selinux|xattr' || \
+            echo "(konnte Beispiel-Label nicht auslesen - Log oben pruefen)"
 
       - name: Ergebnis hochladen (Artifact)
         uses: actions/upload-artifact@v4
