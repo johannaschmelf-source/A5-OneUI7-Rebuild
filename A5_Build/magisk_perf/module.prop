@@ -1,0 +1,6 @@
+id=a5_perf
+name=A5 Perf Tuning (zram-zstd / lmkd / IO / governor)
+version=1.0
+versionCode=1
+author=johannaschmelf-source
+description=Reversibles Runtime-Tuning fuer den A5 2017 One UI 7 Port (3 GB RAM): zram auf zstd + 2 GB, swappiness/dirty-ratios, I/O-Scheduler + readahead, CPU-schedutil, GPU coarse_demand. Kein Takt/Spannung ueber Stock. Modul entfernen = alles zurueck.
