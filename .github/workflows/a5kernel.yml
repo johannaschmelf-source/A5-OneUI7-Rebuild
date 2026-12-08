@@ -56,6 +56,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eo pipefail
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --title "A5 Kernel EROFS-Fix" --notes "LOS22.2 universal7880 Kernel (3.18) mit EROFS fast-symlink Fix. On-device: magiskboot unpack boot(p10) -> kernel durch Image-a5-erofsfix ersetzen -> repack -> p10." || true
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "A5 Kernel EROFS-Fix" --notes "LOS22.2 universal7880 Kernel (3.18) mit EROFS fast-symlink Fix. On-device: magiskboot unpack boot(p10) -> kernel durch Image-a5-erofsfix ersetzen -> repack -> p10." || true
           sleep 5
-          gh release upload "$TAG" out/* --clobber
+          gh release upload "$TAG" out/* -R "$GITHUB_REPOSITORY" --clobber
