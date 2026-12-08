@@ -1,0 +1,198 @@
+name: Build A5 System (S23U ext4 Basis)
+
+# S23 Ultra One UI 7 GSI (dm3q, Android 15) -> EROFS fuer A5 (a5y17lte).
+# Basis ist ein ROHES ext4 system.img (~6.2 GB), das in EROFS (~3.3 GB)
+# umgewandelt wird, damit es in die ~4.3 GB grosse A5-System-Partition passt.
+# Validierungslauf: standardmaessig OHNE Debloat (nur ext4->EROFS), um zu
+# pruefen ob die S23U-Basis auf dem A5-LOS-Vendor bootet. Debloat/Patches
+# kommen spaeter per modify=true.
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "Woher kommt system.img? sourceforge = Runner laedt selbst | release = aus GitHub-Release-Assets"
+        required: true
+        default: "sourceforge"
+        type: choice
+        options:
+          - sourceforge
+          - release
+      release_tag:
+        description: "Nur bei source=release: Tag mit den Assets (s23u-base.zip.part00/part01 ODER s23u-system.img.part*)"
+        required: false
+        default: "s23u-base"
+      modify:
+        description: "Debloat/Patches anwenden (modify_system.sh)? Fuer ersten Boot-Test: false"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Speicher freimachen (6.2 GB ext4 + 3.3 GB EROFS brauchen Platz)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get clean
+          df -h /
+
+      - name: Tools installieren
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y erofs-utils android-sdk-libsparse-utils e2fsprogs attr openjdk-17-jre-headless aapt zipalign coreutils
+          mkfs.erofs --version
+          echo "resize2fs:"; resize2fs 2>&1 | head -1 || true
+
+      - name: system.img beschaffen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p base
+          SRC="${{ github.event.inputs.source }}"
+          if [ "$SRC" = "sourceforge" ]; then
+            echo "== Versuche Direkt-Download von SourceForge (Runner-IP) =="
+            URL="https://downloads.sourceforge.net/project/mystic-gsi-updates/OneUI/Oneui-dm3q-15-S918BXXU8ZYC3-AB-20250316-MysticGSI.zip"
+            # SourceForge: Cloudflare + Mirror-Redirect. wget folgt Redirects; CI-IPs kommen oft durch.
+            wget --tries=3 --timeout=60 -U "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36" \
+              -O base/s23u.zip "$URL?use_mirror=autoselect" || true
+            SZ=$(stat -c%s base/s23u.zip 2>/dev/null || echo 0)
+            echo "Geladene Groesse: $SZ Bytes"
+            # Plausibilitaet: echte ZIP > 1 GB und PK-Header. Sonst CF-Block (HTML).
+            HEAD=$(xxd -l 2 -p base/s23u.zip 2>/dev/null || echo "")
+            echo "Header: $HEAD (504b = PK = ZIP)"
+            if [ "$SZ" -lt 1000000000 ] || [ "$HEAD" != "504b" ]; then
+              echo "::error::SourceForge-Download fehlgeschlagen (Cloudflare blockt den Runner oder HTML statt ZIP)."
+              echo "::error::-> Workflow erneut mit source=release starten und die ZIP vorher als Release-Asset hochladen."
+              exit 1
+            fi
+          else
+            TAG="${{ github.event.inputs.release_tag }}"
+            echo "== Lade Basis-Assets von Release-Tag $TAG =="
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir base --pattern 's23u-*'
+            ls -la base/
+            if ls base/s23u-base.zip.part* >/dev/null 2>&1; then
+              echo "== setze ZIP-Teile zusammen =="
+              cat base/s23u-base.zip.part* > base/s23u.zip
+              rm -f base/s23u-base.zip.part*
+            fi
+          fi
+          # system.img aus ZIP holen (falls ZIP), sonst img-Teile zusammensetzen
+          if [ -f base/s23u.zip ]; then
+            echo "== entpacke system.img aus ZIP =="
+            (cd base && unzip -o s23u.zip && rm -f s23u.zip)
+          elif ls base/s23u-system.img.part* >/dev/null 2>&1; then
+            cat base/s23u-system.img.part* > base/system.img
+            rm -f base/s23u-system.img.part*
+          fi
+          ls -la base/
+          test -f base/system.img || { echo "::error::keine system.img gefunden"; exit 1; }
+          echo "== ext4-Check =="
+          file base/system.img || true
+          sudo tune2fs -l base/system.img 2>/dev/null | grep -iE 'Filesystem volume|Block count|Block size|Free blocks' || echo "(kein ext4-Superblock lesbar - evtl. sparse?)"
+
+      - name: ext4 einhaengen (read-only, mit SELinux-xattrs)
+        run: |
+          set -e
+          mkdir -p mnt
+          # falls sparse: erst entsparsen
+          if head -c4 base/system.img | xxd -p | grep -qi '^3aff26ed'; then
+            echo "== sparse erkannt -> simg2img =="
+            simg2img base/system.img base/system.raw.img
+            mv base/system.raw.img base/system.img
+          fi
+          sudo mount -o loop,ro base/system.img mnt
+          echo "== Mount-Inhalt (top-level) =="
+          sudo ls -la mnt/ | head -40
+          echo "== system-as-root? =="
+          if [ -d mnt/system ]; then echo "-> mnt/system vorhanden"; fi
+          echo "== SELinux-xattr-Stichprobe =="
+          for f in mnt/bin/sh mnt/system/bin/sh mnt/build.prop mnt/system/build.prop; do
+            [ -e "$f" ] && { printf '%s -> ' "$f"; sudo getfattr -n security.selinux --only-values "$f" 2>/dev/null; echo ""; }
+          done
+          echo "== belegte Groesse im FS =="
+          sudo du -sh mnt/ 2>/dev/null || true
+
+      - name: (optional) Debloat/Patches anwenden
+        if: ${{ github.event.inputs.modify == 'true' }}
+        run: |
+          set -e
+          echo "== modify=true: kopiere Baum (rw) und wende modify_system.sh an =="
+          sudo rsync -aHAX --numeric-ids mnt/ system_root/
+          sudo umount mnt
+          # services.jar aus Teilen (passt NUR wenn fuer S23U gebaut - hier i.d.R. ueberspringen)
+          if ls patches/services.jar.part* >/dev/null 2>&1; then
+            cat patches/services.jar.part* > patches/services.jar || true
+          fi
+          sudo bash scripts/modify_system.sh "$PWD/system_root" "$PWD/preload" "$PWD/overlays" "$PWD/patches" "$PWD/config" || echo "::warning::modify_system.sh mit Fehlern - pruefe Log"
+          echo "SRCDIR=system_root" >> "$GITHUB_ENV"
+
+      - name: Quelle fuer EROFS festlegen
+        run: |
+          if [ -z "$SRCDIR" ]; then echo "SRCDIR=mnt" >> "$GITHUB_ENV"; fi
+
+      - name: file_contexts einsammeln (Fallback zu xattrs)
+        run: |
+          set +e
+          : > combined_file_contexts
+          sudo find "$SRCDIR" \( -name 'plat_file_contexts' -o -name 'system_ext_file_contexts' -o -name 'product_file_contexts' -o -path '*selinux*file_contexts*' \) 2>/dev/null | sort -u > fc_list.txt
+          echo "gefundene file_contexts:"; cat fc_list.txt
+          while read -r fc; do [ -f "$fc" ] && { sudo cat "$fc" >> combined_file_contexts; echo "" >> combined_file_contexts; }; done < fc_list.txt
+          wc -l combined_file_contexts || true
+
+      - name: Als EROFS packen (lz4hc, mit xattrs + file_contexts)
+        run: |
+          set -e
+          mkdir -p out
+          FC_ARG=""
+          if [ -s combined_file_contexts ] && grep -qvE '^\s*#|^\s*$' combined_file_contexts; then
+            FC_ARG="--file-contexts=$PWD/combined_file_contexts"
+          fi
+          echo ">> mkfs.erofs -zlz4hc --mount-point=/ $FC_ARG out/system.img $SRCDIR"
+          sudo mkfs.erofs -zlz4hc --mount-point=/ $FC_ARG out/system.img "$SRCDIR"
+          sudo umount mnt 2>/dev/null || true
+          ls -la out/
+          echo "== EROFS-Groesse =="
+          du -h out/system.img
+          echo "== fsck.erofs =="
+          fsck.erofs out/system.img && echo "EROFS OK"
+
+      - name: Artifact hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: s23u-system-erofs
+          path: out/system.img
+          retention-days: 14
+
+      - name: Als Release veroeffentlichen (gesplittet, 2GB-Limit)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          STAMP=$(date +%Y%m%d-%H%M)
+          cd out
+          SZ=$(stat -c%s system.img)
+          sha256sum system.img | tee system.img.sha256
+          if [ "$SZ" -gt 1900000000 ]; then
+            split -b 1800M -d system.img s23u-system_erofs.img.part
+            ASSETS="$(ls s23u-system_erofs.img.part*) system.img.sha256"
+            NOTE="S23U One UI 7 EROFS-System (gesplittet). PC: cat s23u-system_erofs.img.part* > system.img, gegen .sha256 pruefen, dann per fastbootd flashen."
+          else
+            cp system.img s23u-system_erofs.img
+            ASSETS="s23u-system_erofs.img system.img.sha256"
+            NOTE="S23U One UI 7 EROFS-System. Per fastbootd auf A5 flashen: fastboot flash system s23u-system_erofs.img"
+          fi
+          gh release create "s23u-erofs-$STAMP" $ASSETS --repo "$GITHUB_REPOSITORY" \
+            --title "A5 S23U One UI 7 EROFS $STAMP (ext4->EROFS, modify=${{ github.event.inputs.modify }})" \
+            --notes "$NOTE"
