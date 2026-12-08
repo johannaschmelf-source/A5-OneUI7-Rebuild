@@ -1,0 +1,61 @@
+name: Build A5 Kernel (EROFS-Symlink-Fix)
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: a5-kernel
+  cancel-in-progress: true
+env:
+  TAG: a5-kernel-erofsfix
+  SRC: https://github.com/universal7880/android_kernel_samsung_universal78X0-3.18
+  SRC_BRANCH: lineage-22.2
+  DEFCONFIG: lineage-universal7880_defconfig
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Pakete
+        run: sudo apt-get update && sudo apt-get install -y bc bison flex libssl-dev python2 python3 device-tree-compiler cpio gzip
+
+      - name: Toolchain + Kernel-Source
+        run: |
+          set -eo pipefail
+          git clone --depth 1 -b lineage-19.0 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9 "$HOME/tc"
+          git clone --depth 1 -b "$SRC_BRANCH" "$SRC" "$HOME/k"
+          git -C "$HOME/k" log -1 --format='Kernel-Commit: %H %s'
+          test -f "$HOME/k/fs/erofs/inode.c" || { echo "::error::fs/erofs/inode.c fehlt im Source"; exit 1; }
+          test -f "$HOME/k/arch/arm64/configs/$DEFCONFIG" || { echo "::error::defconfig $DEFCONFIG fehlt"; exit 1; }
+
+      - name: EROFS-Symlink-Fix patchen
+        run: |
+          set -eo pipefail
+          echo IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJBNSBMT1MgMjIuMiBLZXJuZWwgKHVuaXZlcnNhbDc4ODAsIDMuMTgpOiBFUk9GUyBmYXN0LXN5bWxpbmsgRml4LgoKUG9ydGllcnQgZGVuIHVwc3RyZWFtLUZpeCAiZXJvZnM6IGZpeCBpbmNvcnJlY3Qgc3ltbGluayBkZXRlY3Rpb24gaW4gZmFzdApzeW1saW5rIiAoR2FvIFhpYW5nKSBpbiBmcy9lcm9mcy9pbm9kZS5jOiBkZXIgZmVobGVyaGFmdGUgQm91bmRhcnktQ2hlY2sKbGVobnQgZ3VlbHRpZ2UgSW1hZ2VzIGZhZWxzY2hsaWNoIG1pdCAtRUZTQ09SUlVQVEVEIGFiLiBGaXggPSB4YXR0ci1PZmZzZXQKaW4gZGllIEVpZ251bmdzcHJ1ZWZ1bmcgZWluYmV6aWVoZW4gdW5kIGltIEdyZW56ZmFsbCBhdWYgZGVuIG5vcm1hbGVuClN5bWxpbmstUGZhZCB6dXJ1ZWNrZmFsbGVuIHN0YXR0IHp1IGZhaWxlbi4KClplaWxlbmJhc2llcnQgKyB3aGl0ZXNwYWNlLXRvbGVyYW50LCBtaXQgU2VsYnN0dmVyaWZpa2F0aW9uIChicmljaHQgYWIsCndlbm4gZGVyIEFua2VyIG5pY2h0IHBhc3N0IG9kZXIgZGVyIEJ1Zy1TdHJpbmcgZGFuYWNoIG5vY2ggZGEgaXN0KS4KClVzYWdlOiBwYXRjaF9lcm9mcy5weSA8a2VybmVsLXRyZWU+CiIiIgppbXBvcnQgc3lzCgp0cmVlID0gc3lzLmFyZ3ZbMV0KcCA9IHRyZWUgKyAiL2ZzL2Vyb2ZzL2lub2RlLmMiCnNyYyA9IG9wZW4ocCwgZW5jb2Rpbmc9InV0Zi04IiwgZXJyb3JzPSJzdXJyb2dhdGVlc2NhcGUiKS5yZWFkKCkKbGluZXMgPSBzcmMuc3BsaXQoIlxuIikKCmFzc2VydCBhbnkoImVyb2ZzX2ZpbGxfc3ltbGluayIgaW4gbCBmb3IgbCBpbiBsaW5lcyksICJlcm9mc19maWxsX3N5bWxpbmsgbmljaHQgZ2VmdW5kZW4iCmFzc2VydCBhbnkoImlubGluZSBkYXRhIGNyb3NzIGJsb2NrIGJvdW5kYXJ5IiBpbiBsIGZvciBsIGluIGxpbmVzKSwgIkJ1Zy1DaGVjayBuaWNodCBnZWZ1bmRlbiIKCm91dCA9IFtdCmkgPSAwCm4gPSBsZW4obGluZXMpCnBhdGNoZWQgPSBGYWxzZQp3aGlsZSBpIDwgbjoKICAgIGwgPSBsaW5lc1tpXQogICAgaWYgKG5vdCBwYXRjaGVkCiAgICAgICAgICAgIGFuZCBsLnN0cmlwKCkgPT0gIi8qIGlmIGl0IGNhbm5vdCBiZSBoYW5kbGVkIHdpdGggZmFzdCBzeW1saW5rIHNjaGVtZSAqLyIKICAgICAgICAgICAgYW5kIGkgKyAxIDwgbiBhbmQgIkVST0ZTX0lOT0RFX0ZMQVRfSU5MSU5FIiBpbiBsaW5lc1tpICsgMV0pOgogICAgICAgIGluZGVudCA9IGxbOmxlbihsKSAtIGxlbihsLmxzdHJpcCgpKV0gICMgZWNodGUgRWlucnVlY2t1bmcgKFRhYnMpIHVlYmVybmVobWVuCiAgICAgICAgdCA9IGluZGVudCArICJcdCIKICAgICAgICBibG9jayA9IFsKICAgICAgICAgICAgaW5kZW50ICsgIm1fcG9mcyArPSB2aS0+eGF0dHJfaXNpemU7IiwKICAgICAgICAgICAgaW5kZW50ICsgIi8qIGlmIGl0IGNhbm5vdCBiZSBoYW5kbGVkIHdpdGggZmFzdCBzeW1saW5rIHNjaGVtZSAqLyIsCiAgICAgICAgICAgIGluZGVudCArICJpZiAodmktPmRhdGFsYXlvdXQgIT0gRVJPRlNfSU5PREVfRkxBVF9JTkxJTkUgfHwiLAogICAgICAgICAgICBpbmRlbnQgKyAiICAgIGlub2RlLT5pX3NpemUgPCAwIHx8IiwKICAgICAgICAgICAgaW5kZW50ICsgIiAgICBtX3BvZnMgKyBpbm9kZS0+aV9zaXplID4gUEFHRV9TSVpFKSB7IiwKICAgICAgICAgICAgdCArICJpbm9kZS0+aV9vcCA9ICZlcm9mc19zeW1saW5rX2lvcHM7IiwKICAgICAgICAgICAgdCArICJyZXR1cm4gMDsiLAogICAgICAgICAgICBpbmRlbnQgKyAifSIsCiAgICAgICAgICAgICIiLAogICAgICAgICAgICBpbmRlbnQgKyAibG5rID0ga21hbGxvYyhpbm9kZS0+aV9zaXplICsgMSwgR0ZQX0tFUk5FTCk7IiwKICAgICAgICAgICAgaW5kZW50ICsgImlmICghbG5rKSIsCiAgICAgICAgICAgIHQgKyAicmV0dXJuIC1FTk9NRU07IiwKICAgICAgICAgICAgIiIsCiAgICAgICAgICAgIGluZGVudCArICJtZW1jcHkobG5rLCBkYXRhICsgbV9wb2ZzLCBpbm9kZS0+aV9zaXplKTsiLAogICAgICAgIF0KICAgICAgICAjIGFsdGUgWmVpbGVuIGJpcyBlaW5zY2hsaWVzc2xpY2ggZGVyIGFsdGVuIG1lbWNweS1aZWlsZSB1ZWJlcnNwcmluZ2VuCiAgICAgICAgaiA9IGkKICAgICAgICB3aGlsZSBqIDwgbiBhbmQgIm1lbWNweShsbmssIGRhdGEgKyBtX3BvZnMiIG5vdCBpbiBsaW5lc1tqXToKICAgICAgICAgICAgaiArPSAxCiAgICAgICAgYXNzZXJ0IGogPCBuLCAiYWx0ZSBtZW1jcHktWmVpbGUgbmljaHQgZ2VmdW5kZW4gKFN0cnVrdHVyIHVuZXJ3YXJ0ZXQpIgogICAgICAgIG91dC5leHRlbmQoYmxvY2spCiAgICAgICAgaSA9IGogKyAxCiAgICAgICAgcGF0Y2hlZCA9IFRydWUKICAgICAgICBjb250aW51ZQogICAgb3V0LmFwcGVuZChsKQogICAgaSArPSAxCgphc3NlcnQgcGF0Y2hlZCwgIlBhdGNoLUFua2VyIG5pY2h0IGFuZ2V3ZW5kZXQiCnJlcyA9ICJcbiIuam9pbihvdXQpCmFzc2VydCAiaW5saW5lIGRhdGEgY3Jvc3MgYmxvY2sgYm91bmRhcnkiIG5vdCBpbiByZXMsICJCdWctQ2hlY2sgbmFjaCBQYXRjaCBub2NoIHZvcmhhbmRlbiEiCmFzc2VydCAiRVJPRlNfSU5PREVfRkxBVF9JTkxJTkUiIGluIHJlcywgIkVpZ251bmdzcHJ1ZWZ1bmcgdmVybG9yZW4gZ2VnYW5nZW4iCm9wZW4ocCwgInciLCBlbmNvZGluZz0idXRmLTgiLCBlcnJvcnM9InN1cnJvZ2F0ZWVzY2FwZSIpLndyaXRlKHJlcykKcHJpbnQoIkVST0ZTIGZhc3Qtc3ltbGluayBGaXggYW5nZXdlbmRldDoiLCBwKQo= | base64 -d > /tmp/patch_erofs.py
+          python3 /tmp/patch_erofs.py "$HOME/k"
+          echo "--- gepatchte erofs_fill_symlink ---"
+          sed -n '/erofs_fill_symlink/,/^}/p' "$HOME/k/fs/erofs/inode.c" | head -40
+
+      - name: Kernel bauen
+        run: |
+          set -eo pipefail
+          export ARCH=arm64 SUBARCH=arm64 CROSS_COMPILE="$HOME/tc/bin/aarch64-linux-android-"
+          cd "$HOME/k"
+          make O=out "$DEFCONFIG"
+          make O=out -j"$(nproc)" Image 2>&1 | tail -250
+          ls -la out/arch/arm64/boot/Image
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp out/arch/arm64/boot/Image "$GITHUB_WORKSPACE/out/Image-a5-erofsfix"
+          # DTBs separat sichern (Fallback, falls boot.img doch neues dtb braucht)
+          make O=out -j"$(nproc)" dtbs 2>&1 | tail -20 || true
+          DTB="$(find out/arch/arm64/boot/dts -name 'exynos7880-a5y17lte*.dtb' | head -1)"
+          if [ -n "$DTB" ]; then cp "$DTB" "$GITHUB_WORKSPACE/out/a5y17lte.dtb"; fi
+          ls -la "$GITHUB_WORKSPACE/out"
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eo pipefail
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --target "$GITHUB_SHA" --title "A5 Kernel EROFS-Fix" --notes "LOS22.2 universal7880 Kernel (3.18) mit EROFS fast-symlink Fix. On-device: magiskboot unpack boot(p10) -> kernel durch Image-a5-erofsfix ersetzen -> repack -> p10." || true
+          sleep 5
+          gh release upload "$TAG" out/* --clobber
