@@ -159,14 +159,38 @@ jobs:
           if [ -s combined_file_contexts ] && grep -qvE '^\s*#|^\s*$' combined_file_contexts; then
             FC_ARG="--file-contexts=$PWD/combined_file_contexts"
           fi
-          echo ">> mkfs.erofs -zlz4hc --mount-point=/ $FC_ARG out/system.img $SRCDIR"
-          sudo mkfs.erofs -zlz4hc --mount-point=/ $FC_ARG out/system.img "$SRCDIR"
+          echo "== mkfs.erofs Version/Optionen =="
+          mkfs.erofs --version
+          mkfs.erofs --help 2>&1 | grep -iE 'noinline|xattr|inline' || true
+          # FIX fuer A5 LOS22.2-Kernel EROFS-fast-symlink-Bug: Symlink-Ziele NICHT inline
+          # ablegen (FLAT_PLAIN statt FLAT_INLINE) -> der fehlerhafte Boundary-Check
+          # (m_pofs + i_size > PAGE_SIZE) im alten Kernel greift dann gar nicht.
+          EXTRA=""
+          if mkfs.erofs --help 2>&1 | grep -q 'noinline_data'; then
+            EXTRA="-E noinline_data"
+            echo ">> noinline_data unterstuetzt: $EXTRA"
+          else
+            echo "::error::mkfs.erofs kennt kein -E noinline_data (Version zu alt) - Build abbrechen"
+            exit 1
+          fi
+          echo ">> mkfs.erofs -zlz4hc $EXTRA --mount-point=/ $FC_ARG out/system.img $SRCDIR"
+          sudo mkfs.erofs -zlz4hc $EXTRA --mount-point=/ $FC_ARG out/system.img "$SRCDIR"
           sudo umount mnt 2>/dev/null || true
           ls -la out/
           echo "== EROFS-Groesse =="
           du -h out/system.img
           echo "== fsck.erofs =="
           fsck.erofs out/system.img && echo "EROFS OK"
+          echo "== VERIFY: Symlinks muessen FLAT_PLAIN sein (nicht inline), sonst greift der Kernel-Bug weiter =="
+          for LNK in /system/bin/sh /bin/sh /system/lib64/libc.so /system/etc/vintf/manifest.xml; do
+            echo "--- $LNK ---"
+            dump.erofs --path="$LNK" out/system.img 2>&1 | grep -iE 'type|layout|compr|plain|inline|xattr' || true
+          done
+          echo "== Stichprobe: beliebiger Symlink aus dem Baum =="
+          LNK=$(sudo find "$SRCDIR" -type l 2>/dev/null | head -1)
+          RELLNK="/${LNK#"$SRCDIR"/}"
+          echo "Test-Symlink: $RELLNK"
+          dump.erofs --path="$RELLNK" out/system.img 2>&1 | grep -iE 'type|layout|plain|inline' || true
 
       - name: Artifact hochladen
         uses: actions/upload-artifact@v4
