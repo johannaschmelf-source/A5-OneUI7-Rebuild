@@ -165,14 +165,11 @@ jobs:
           # FIX fuer A5 LOS22.2-Kernel EROFS-fast-symlink-Bug: Symlink-Ziele NICHT inline
           # ablegen (FLAT_PLAIN statt FLAT_INLINE) -> der fehlerhafte Boundary-Check
           # (m_pofs + i_size > PAGE_SIZE) im alten Kernel greift dann gar nicht.
-          EXTRA=""
-          if mkfs.erofs --help 2>&1 | grep -q 'noinline_data'; then
-            EXTRA="-E noinline_data"
-            echo ">> noinline_data unterstuetzt: $EXTRA"
-          else
-            echo "::error::mkfs.erofs kennt kein -E noinline_data (Version zu alt) - Build abbrechen"
-            exit 1
-          fi
+          # erofs-utils listet die -E-Suboptionen NICHT im --help; noinline_data gibt
+          # es seit erofs-utils 1.1 (hier ist 1.9). Also direkt verwenden; falls mkfs
+          # die Option wirklich nicht kennt, bricht mkfs.erofs selbst mit Fehler ab.
+          EXTRA="-E noinline_data"
+          echo ">> verwende: $EXTRA"
           echo ">> mkfs.erofs -zlz4hc $EXTRA --mount-point=/ $FC_ARG out/system.img $SRCDIR"
           sudo mkfs.erofs -zlz4hc $EXTRA --mount-point=/ $FC_ARG out/system.img "$SRCDIR"
           sudo umount mnt 2>/dev/null || true
