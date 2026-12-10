@@ -85,18 +85,23 @@ jobs:
             echo "keine services.jar-Teile in patches/ gefunden - GNSS-Patch wird NICHT eingespielt"
           fi
 
+      # SDK + RRO sind BEST-EFFORT: schlaegt einer fehl, laeuft der Build trotzdem
+      # durch (Stabilitaets-Fixes kommen auf jeden Fall; Navbar nur wenn RRO baut).
       - name: Android SDK einrichten (fuer Navbar-RRO)
+        continue-on-error: true
         uses: android-actions/setup-android@v3
         with:
-          cmdline-tools-version: latest
+          cmdline-tools-version: "11076708"
 
       - name: build-tools + Plattform-35 installieren
+        continue-on-error: true
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "build-tools;34.0.0" "platforms;android-35" >/dev/null
           echo "SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
 
       - name: Navbar-RRO bauen + signieren -> overlays/
+        continue-on-error: true
         run: |
           set -e
           SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
