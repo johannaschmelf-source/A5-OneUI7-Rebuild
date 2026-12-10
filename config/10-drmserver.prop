@@ -1,0 +1,9 @@
+# A5 One UI 7 — Legacy-drmserver aktivieren.
+# OHNE diese Property startet der drmserver nicht; system_server stuerzt dann
+# beim Start von DrmEventService (DrmManagerClient.saveDevID -> saveSRL) mit
+# SIGSEGV ab -> "Phone is starting"-Neustartschleife.
+# drmserver-Binary + /system/etc/init/drmserver.rc sind bereits im System; die
+# .rc triggert "on property:drm.service.enabled=true -> start drm".
+# Auf echten Samsung-Geraeten steht diese Property ebenfalls in der build.prop.
+# (Ersetzt das fruehere Magisk-Modul 'drmserver_enable' — jetzt clean im System.)
+drm.service.enabled=true
