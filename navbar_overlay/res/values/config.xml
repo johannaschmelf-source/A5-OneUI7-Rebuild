@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- framework-res config_showNavigationBar: false => keine Software-Navbar.
+         A5-Hardware-Tasten (Home physisch, Back/Recents kapazitiv) uebernehmen. -->
+    <bool name="config_showNavigationBar">false</bool>
+</resources>

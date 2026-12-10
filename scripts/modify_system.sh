@@ -99,6 +99,11 @@ REMOVE_PKGS=(
   com.google.android.feedback
   com.google.android.printservice.recommendation
   com.google.ar.core
+  # SetupWizard komplett raus — loeste beim Erststart ANR-/Notification-Sturm aus,
+  # der system_server-Watchdog ausloeste (Neustart-Schleife). Ohne Setup-Activity
+  # bootet AM direkt zum Launcher. Siehe config/20-setup-skip.prop + init/.
+  com.google.android.setupwizard
+  com.sec.android.app.SecSetupWizard
 )
 is_remove() { local p; for p in "${REMOVE_PKGS[@]}"; do [ "$p" = "$1" ] && return 0; done; return 1; }
 
@@ -159,11 +164,25 @@ fi
 # =====================================================================
 if [ -n "$OVERLAYS" ] && [ -d "$OVERLAYS" ] && compgen -G "$OVERLAYS/*.apk" >/dev/null; then
   OVL="$(find "$ROOT" -type d -path '*product/overlay' | head -1)"
-  [ -z "$OVL" ] && OVL="$(find "$ROOT" -type d -name overlay | head -1)"
+  [ -z "$OVL" ] && OVL="$(find "$ROOT" -type d -name overlay ! -path '*apex*' | head -1)"
+  # Falls gar kein overlay-Ordner existiert: unter einem product-Dir anlegen
+  if [ -z "$OVL" ]; then
+    PROD="$(find "$ROOT" -maxdepth 3 -type d -name product ! -path '*apex*' | head -1)"
+    [ -z "$PROD" ] && PROD="$(find "$ROOT" -maxdepth 2 -type d -name system | head -1)/product"
+    OVL="$PROD/overlay"
+    echo "== OVERLAYS: kein overlay-Ordner -> lege $OVL an =="
+    mkdir -p "$OVL"
+    ref="$(find "$ROOT" -type d -name etc | head -1)"
+    [ -n "$ref" ] && chcon --reference="$ref" "$OVL" 2>/dev/null || true
+    [ -n "$PROD" ] && chcon --reference="$ref" "$PROD" 2>/dev/null || true
+  fi
   echo "== OVERLAYS nach: $OVL =="
   for f in "$OVERLAYS"/*.apk; do
     echo "  + $(basename "$f")"
     cp "$f" "$OVL/"; chmod 644 "$OVL/$(basename "$f")"
+    # SELinux-Kontext wie eine vorhandene Overlay-APK, sonst wird sie nicht geladen
+    aref="$(find "$ROOT" -type f -path '*overlay*.apk' ! -name "$(basename "$f")" | head -1)"
+    [ -n "$aref" ] && chcon --reference="$aref" "$OVL/$(basename "$f")" 2>/dev/null || true
   done
 else
   echo "== OVERLAYS: nichts zu tun =="
@@ -203,6 +222,42 @@ if [ -n "$CONFIG" ] && [ -d "$CONFIG" ] && [ -n "$BUILDPROP" ]; then
   done
 else
   echo "== PROPS: nichts zu mergen =="
+fi
+
+# =====================================================================
+# 6) INIT — Stabilisierungs-rc (VM/Swap-Tuning) + Provisioning-Script
+#    rc -> /system/etc/init/ ; script -> /system/bin/
+#    (file_contexts beim Repack vergibt system_file anhand des Pfads)
+# =====================================================================
+if [ -n "$CONFIG" ] && [ -d "$CONFIG/init" ]; then
+  # etc/init nur direkt unter /system oder Root nehmen (keine apex-Unterbaeume)
+  INITDIR="$(find "$ROOT" -maxdepth 4 -type d -path '*/etc/init' ! -path '*apex*' | head -1)"
+  # bevorzugt .../system/bin, sonst .../bin im Root; apex-bins ausschliessen
+  BINDIR="$(find "$ROOT" -maxdepth 3 -type d -name bin -path '*/system/bin' ! -path '*apex*' | head -1)"
+  [ -z "$BINDIR" ] && BINDIR="$(find "$ROOT" -maxdepth 2 -type d -name bin ! -path '*apex*' | head -1)"
+  echo "== INIT: rc -> $INITDIR ; scripts -> $BINDIR =="
+  if [ -n "$INITDIR" ]; then
+    for rc in "$CONFIG"/init/*.rc; do
+      [ -f "$rc" ] || continue
+      b="$(basename "$rc")"; echo "  + $b"
+      cp "$rc" "$INITDIR/$b"; chmod 644 "$INITDIR/$b"
+      ref="$(find "$INITDIR" -maxdepth 1 -name '*.rc' ! -name "$b" | head -1)"
+      [ -n "$ref" ] && chcon --reference="$ref" "$INITDIR/$b" 2>/dev/null || true
+    done
+  else
+    echo "  !! kein etc/init gefunden — rc NICHT installiert"
+  fi
+  if [ -n "$BINDIR" ]; then
+    for sc in "$CONFIG"/init/*.sh; do
+      [ -f "$sc" ] || continue
+      b="$(basename "$sc")"; echo "  + $b"
+      cp "$sc" "$BINDIR/$b"; chmod 755 "$BINDIR/$b"
+      ref="$(find "$BINDIR" -maxdepth 1 -type f -name 'sh' | head -1)"
+      [ -n "$ref" ] && chcon --reference="$ref" "$BINDIR/$b" 2>/dev/null || true
+    done
+  fi
+else
+  echo "== INIT: kein config/init/ — uebersprungen =="
 fi
 
 echo "== modify_system.sh fertig =="

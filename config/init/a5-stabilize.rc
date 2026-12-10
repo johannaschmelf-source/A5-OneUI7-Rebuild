@@ -1,0 +1,25 @@
+# A5 Rebuild — Stabilisierung + VM/Swap-Tuning fuer 3GB.
+# Wird nach /system/etc/init/ installiert (modify_system.sh) und von init gelesen.
+# init fuehrt die write-Befehle selbst aus (kein eigener Dienst/SELinux-Domain noetig).
+
+on property:sys.boot_completed=1
+    # VM/Swap: anonyme Seiten aggressiv nach zram (RAM-backed, kein eMMC-I/O) ->
+    # mehr freier RAM fuer File-Cache -> weniger eMMC-Nachladen (I/O-wait sinkt).
+    write /proc/sys/vm/swappiness 120
+    write /proc/sys/vm/page-cluster 0
+    write /proc/sys/vm/dirty_ratio 20
+    write /proc/sys/vm/dirty_background_ratio 5
+    write /proc/sys/vm/vfs_cache_pressure 80
+    write /proc/sys/vm/stat_interval 10
+    # Provisioning/Setup-Skip als Backup absichern (settings/pm brauchen system_server)
+    start a5stab
+
+# Einmal-Dienst: setzt Provisioning-Flags + deaktiviert evtl. verbliebene SetupWizards.
+# seclabel shell existiert in jeder Policy; Geraet laeuft permissive -> Befehle greifen.
+service a5stab /system/bin/a5-stabilize.sh
+    class late_start
+    user root
+    group root system shell
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
