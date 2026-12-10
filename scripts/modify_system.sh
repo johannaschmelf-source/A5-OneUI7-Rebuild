@@ -211,7 +211,13 @@ fi
 # =====================================================================
 # 5) PROPS — build.prop Ergaenzungen (lmkd/zram/Display). Quelle: config/*.prop
 # =====================================================================
-BUILDPROP="$(find "$ROOT" -type f -name build.prop | head -1)"
+# WICHTIG: die HAUPT-/system/build.prop treffen (nicht system_ext/product/vendor).
+# Diese wird von init am fruehesten importiert; dort gesetzte Props (z.B.
+# drm.service.enabled) triggern die passenden init-rc 'on property'-Regeln.
+# Fallback-Kette, falls das Layout anders ist.
+BUILDPROP="$(find "$ROOT" -type f -path '*/system/build.prop' ! -path '*system_ext*' ! -path '*product*' ! -path '*vendor*' ! -path '*apex*' | head -1)"
+[ -z "$BUILDPROP" ] && BUILDPROP="$(find "$ROOT" -maxdepth 1 -type f -name build.prop | head -1)"
+[ -z "$BUILDPROP" ] && BUILDPROP="$(find "$ROOT" -type f -name build.prop ! -path '*apex*' | head -1)"
 if [ -n "$CONFIG" ] && [ -d "$CONFIG" ] && [ -n "$BUILDPROP" ]; then
   echo "== PROPS mergen in: $BUILDPROP =="
   for pf in "$CONFIG"/*.prop; do
@@ -230,8 +236,12 @@ fi
 #    (file_contexts beim Repack vergibt system_file anhand des Pfads)
 # =====================================================================
 if [ -n "$CONFIG" ] && [ -d "$CONFIG/init" ]; then
-  # etc/init nur direkt unter /system oder Root nehmen (keine apex-Unterbaeume)
-  INITDIR="$(find "$ROOT" -maxdepth 4 -type d -path '*/etc/init' ! -path '*apex*' | head -1)"
+  echo "-- Layout-Diagnose: build.prop & etc/init im Baum --"
+  find "$ROOT" -type f -name build.prop ! -path '*apex*' 2>/dev/null | sed 's/^/     prop: /'
+  find "$ROOT" -type d -path '*/etc/init' ! -path '*apex*' 2>/dev/null | sed 's/^/     init: /'
+  # HAUPT-/system/etc/init treffen (nicht system_ext/product/vendor), sonst Fallback.
+  INITDIR="$(find "$ROOT" -type d -path '*/system/etc/init' ! -path '*system_ext*' ! -path '*product*' ! -path '*vendor*' ! -path '*apex*' | head -1)"
+  [ -z "$INITDIR" ] && INITDIR="$(find "$ROOT" -type d -path '*/etc/init' ! -path '*apex*' | head -1)"
   # bevorzugt .../system/bin, sonst .../bin im Root; apex-bins ausschliessen
   BINDIR="$(find "$ROOT" -maxdepth 3 -type d -name bin -path '*/system/bin' ! -path '*apex*' | head -1)"
   [ -z "$BINDIR" ] && BINDIR="$(find "$ROOT" -maxdepth 2 -type d -name bin ! -path '*apex*' | head -1)"
@@ -259,5 +269,17 @@ if [ -n "$CONFIG" ] && [ -d "$CONFIG/init" ]; then
 else
   echo "== INIT: kein config/init/ — uebersprungen =="
 fi
+
+# =====================================================================
+# 7) VERIFIKATION — kritische Fixes im Log bestaetigen
+# =====================================================================
+echo "== VERIFY: drm.service.enabled in build.prop? =="
+if [ -n "${BUILDPROP:-}" ] && grep -q '^drm.service.enabled=true' "$BUILDPROP"; then
+  echo "  OK: drm.service.enabled=true in $BUILDPROP"
+else
+  echo "  !! FEHLT: drm.service.enabled NICHT gesetzt — system_server-DRM-Crash droht!"
+fi
+echo "== VERIFY: installierte A5-init-rc =="
+find "$ROOT" -name 'a5-*.rc' ! -path '*apex*' 2>/dev/null | sed 's/^/     /' || true
 
 echo "== modify_system.sh fertig =="
