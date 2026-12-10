@@ -85,6 +85,38 @@ jobs:
             echo "keine services.jar-Teile in patches/ gefunden - GNSS-Patch wird NICHT eingespielt"
           fi
 
+      - name: Android SDK einrichten (fuer Navbar-RRO)
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: latest
+
+      - name: build-tools + Plattform-35 installieren
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "build-tools;34.0.0" "platforms;android-35" >/dev/null
+          echo "SDK_ROOT=${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+
+      - name: Navbar-RRO bauen + signieren -> overlays/
+        run: |
+          set -e
+          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          BT="$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)"
+          AJAR="$SDK/platforms/android-35/android.jar"
+          echo "build-tools: $BT"
+          echo "android.jar: $AJAR"
+          cd navbar_overlay
+          "${BT}aapt2" compile --dir res -o compiled.flata
+          "${BT}aapt2" link -o A5Navbar-unsigned.apk \
+            --manifest AndroidManifest.xml -I "$AJAR" compiled.flata
+          # Signier-Key erzeugen (System-Partition-RROs werden per Ort vertraut)
+          keytool -genkeypair -keystore a5.ks -storepass android -keypass android \
+            -alias a5 -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=A5" >/dev/null 2>&1
+          "${BT}zipalign" -f 4 A5Navbar-unsigned.apk A5Navbar-aligned.apk
+          "${BT}apksigner" sign --ks a5.ks --ks-pass pass:android --key-pass pass:android \
+            --out ../overlays/A5Navbar.apk A5Navbar-aligned.apk
+          cd ..
+          echo "== overlays/ Inhalt =="; ls -la overlays/
+
       - name: Änderungen anwenden
         run: |
           sudo bash scripts/modify_system.sh "$PWD/system_root" "$PWD/preload" "$PWD/overlays" "$PWD/patches" "$PWD/config"
